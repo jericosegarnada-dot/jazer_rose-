@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A rose for Jazer</title>
+<style>
+html,body{margin:0;height:100%;background:#000;display:flex;align-items:center;justify-content:center}
+canvas{height:100vh;width:auto;max-width:100vw;object-fit:contain;cursor:pointer}
+button{position:fixed;top:10px;right:10px;background:#111;color:#8cf542;border:1px solid #8cf542;border-radius:6px;padding:8px 12px}
+</style>
+</head>
+<body>
+<canvas id="c" width="720" height="1280"></canvas>
+<button id="rec">Save video</button>
+<script>
+const NAME = "jazer";               // change the name here
+const DUR = 15, TAU = Math.PI*2, GOLD = Math.PI*(3-Math.sqrt(5));
+const cv = document.getElementById("c"), g = cv.getContext("2d");
+
+const clamp = x => Math.max(0, Math.min(1, x));
+const smooth = (a,b,t) => { const x = clamp((t-a)/(b-a)); return x*x*(3-2*x); };
+const lerp = (a,b,k) => a+(b-a)*k;
+const rnd = i => { const s = Math.sin(i*127.1)*43758.5453; return s-Math.floor(s); };
+
+// glyph sprites: each letter of the name in a few shades
+function sprites(colors){
+  return colors.map(col => [...NAME].map(ch => {
+    const s = document.createElement("canvas"); s.width = s.height = 16;
+    const x = s.getContext("2d");
+    x.font = "bold 13px monospace"; x.textAlign = "center"; x.textBaseline = "middle";
+    x.fillStyle = col; x.fillText(ch,8,8); return s;
+  }));
+}
+const PETAL  = sprites(["#1d5c12","#2f8a1c","#46b524","#66d92f","#8cf542","#b4ff73","#e2ffc4"]);
+const GREEN = sprites(["#032418","#063a27","#095238","#0d6b4a","#12855c","#1fa374","#4cc79a"]);
+
+function stemPoint(y){ return [0.07*Math.sin(1.4+y*1.6)-0.05, y, 0.05*Math.cos(y*2)]; }
+
+function growStem(t, out){
+  const top = lerp(-2.1, 0.05, smooth(0,2.6,t));
+  for(let i=0;i<130;i++){
+    const y = -2.1 + i*0.0167; if(y > top) break;
+    const [x,,z] = stemPoint(y);
+    for(let j=0;j<12;j++){
+      const a = j/12*TAU;
+      out.push([x+0.04*Math.cos(a), y, z+0.04*Math.sin(a), GREEN, 2+2*Math.sin(a), j+i]);
+    }
+  }
+}
+
+function growLeaves(t, out){
+  // height, heading, length, lift
+  [[-0.85,0.15,1.05,0.55],[-1.2,3.25,1.15,0.6],[-1.65,0.5,0.62,0.45]].forEach(([y0,head,len,lift],n) => {
+    const open = smooth(1+n*0.4, 3.4+n*0.4, t); if(!open) return;
+    const base = stemPoint(y0);
+    for(let i=0;i<62;i++){
+      const u = i/61*open;
+      const w = 0.25*Math.pow(Math.sin(Math.PI*clamp(u*0.93+0.04)),0.8)*len*open;
+      for(let j=-12;j<=12;j++){
+        const v = j/12;
+        const r = u*len, side = v*w;
+        const y = y0 + lift*Math.sin(u*2.3) - 0.2*u*u + 0.09*v*v - 0.05;
+        const edge = Math.abs(v)>0.85 || j===0;
+        out.push([base[0]+r*Math.cos(head)-side*Math.sin(head), y,
+                  base[2]+r*Math.sin(head)+side*Math.cos(head),
+                  GREEN, edge?5:2+2*u, i*3+j+40]);
+      }
+    }
+  });
+}
+
+function growPetals(t, out){
+  const bloom = 0.12 + 0.62*smooth(4.2,11,t) + 0.012*Math.sin(1.6*t);
+  const rise = smooth(2.4,6.2,t); if(!rise) return;
+  const N = 24;
+  for(let p=0;p<N;p++){
+    const k = p/(N-1);   // 0 = heart, 1 = outer
+    const turn = p*GOLD;
+    const size = lerp(0.6,1.15,Math.pow(k,0.8));
+    const lean = lerp(0.04,0.08+0.72*k*k,bloom);
+    const curl = lerp(-0.45,0.15+0.95*k*k,bloom);
+    const spread = lerp(1.7,1.05,k);
+    let r = 0.04+0.13*k, h = 0.05-0.04*k;
+    const V = 30;
+    for(let i=0;i<V;i++){
+      const v = i/(V-1);
+      const ang = lean + 0.55*Math.sin(Math.PI*v*0.9)*(1-v)*k + curl*Math.pow(v,3);
+      r += Math.sin(ang)*size/V; h += Math.cos(ang)*size/V;
+      if(v > rise) break;
+      const width = spread*Math.pow(Math.sin(Math.PI*clamp(0.12+v*0.76)),0.6)
+                    * (v>0.75 ? Math.sqrt(1-Math.pow((v-0.75)/0.27,2)) : 1);
+      const M = 14+Math.round(size*26*Math.min(1,v+0.35));
+      for(let j=0;j<M;j++){
+        const s = j/(M-1)*2-1;
+        const az = turn + s*width;
+        const ruffle = 0.022*Math.sin(s*7+p)*v*v;
+        const rr = r*(1-0.07*(1-s*s)) + ruffle + 0.05*s*k*v;
+        const rim = v>0.93;
+        const shade = rim ? 5.2 : 0.2 + 3.6*v*v + 0.6*Math.sin(p*2.3) - 0.8*s*s;
+        out.push([rr*Math.cos(az), h*0.82+ruffle, rr*Math.sin(az), PETAL, shade, p+i*7+j]);
+      }
+    }
+  }
+}
+
+// drifting letters that peel off the flower
+function drift(t, out){
+  const a = smooth(5,7,t);
+  for(let i=0;i<90*a;i++){
+    const life = (t*(0.08+0.1*rnd(i))+rnd(i+9))%1;
+    const az = rnd(i+3)*TAU + life*1.5, r = 0.4+1.2*rnd(i+5)+life*0.5;
+    out.push([r*Math.cos(az), rnd(i+7)*1.6-0.4+life*0.9, r*Math.sin(az),
+              PETAL, 5*(1-life), i]);
+  }
+}
+
+function drawFlower(t){
+  const pts = [];
+  growStem(t,pts); growLeaves(t,pts); growPetals(t,pts); drift(t,pts);
+  const yaw = 0.35*Math.sin(t*0.3), tilt = 0.55;
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), ct = Math.cos(tilt), st = Math.sin(tilt);
+  const proj = pts.map(([x,y,z,set,shade,i]) => {
+    const X = x*cy - z*sy, Z = x*sy + z*cy;
+    const Y = y*ct - Z*st*(y>-0.2?1:0.15), D = Z*ct + y*st;
+    const f = 6/(6-D);
+    return [360+X*238*f, 448-Y*222*f, D, set, shade, i, f];
+  }).sort((a,b) => a[2]-b[2]);
+  for(const [x,y,d,set,shade,i,f] of proj){
+    const light = Math.max(0, Math.min(6, Math.round(shade + d*0.9)));
+    const s = 9.5*f;
+    g.drawImage(set[light][i%NAME.length], x-s/2, y-s/2, s, s);
+  }
+  return pts.length;
+}
+
+const STAGES = [[0,"growStem",growStem,"growing stem"],[1.8,"growLeaves",growLeaves,"growing leaves"],
+  [3.2,"growPetals",growPetals,"forming petals"],[11.2,"drift",drift,"for "+NAME[0].toUpperCase()+NAME.slice(1)+" ♥"]];
+
+// her name: petals and code leave the bloom and assemble into letters
+const WORD = NAME[0].toUpperCase()+NAME.slice(1);
+const TARGETS = (() => {
+  const c = document.createElement("canvas"); c.width = 720; c.height = 560;
+  const x = c.getContext("2d"), pts = [];
+  x.textAlign = "center"; x.textBaseline = "middle";
+  // text, height on screen, font size, petal spacing, petal size
+  [["I love u",85,120,6,4],["so much",205,120,6,4],[WORD,385,205,7,6]].forEach(([text,cy,font,gap,size]) => {
+    x.clearRect(0,0,720,560);
+    x.font = "bold "+font+"px Arial, sans-serif"; x.fillText(text,360,cy);
+    const d = x.getImageData(0,0,720,560).data;
+    for(let py=0;py<560;py+=gap) for(let px=0;px<720;px+=gap)
+      if(d[(py*720+px)*4+3]>128) pts.push([px,py,size]);
+  });
+  return pts;
+})();
+const BITS = ["{","}","<",">","/",";","0","1",...NAME];
+
+function petal(x,y,size,angle,color){
+  g.save(); g.translate(x,y); g.rotate(angle); g.fillStyle = color;
+  g.beginPath(); g.moveTo(0,-size);
+  g.bezierCurveTo(size,-size*0.6, size*0.7,size*0.8, 0,size);
+  g.bezierCurveTo(-size*0.7,size*0.8, -size,-size*0.6, 0,-size);
+  g.fill(); g.restore();
+}
+
+function drawName(t){
+  if(t < 6.5) return;
+  const glow = smooth(7,10,t);
+  const halo = g.createRadialGradient(360,385,40,360,385,330);
+  halo.addColorStop(0,"rgba(0,0,0,"+0.8*glow+")"); halo.addColorStop(1,"rgba(0,0,0,0)");
+  g.save(); g.fillStyle = halo; g.fillRect(0,150,720,480);
+  g.textAlign = "center"; g.textBaseline = "middle"; g.font = "bold 12px monospace";
+  TARGETS.forEach(([tx,ty,size],i) => {
+    const k = smooth(6.5+1.6*rnd(i), 9+1.6*rnd(i), t); if(!k) return;
+    const az = rnd(i+2)*TAU;
+    const sx = 360+Math.cos(az)*200*rnd(i+4), sy = 340+Math.sin(az)*100*rnd(i+4);
+    const swirl = Math.sin(Math.PI*k)*110;
+    const x = lerp(sx,tx,k) + Math.cos(az+k*5)*swirl;
+    const y = lerp(sy,ty,k) + Math.sin(az+k*5)*swirl + Math.sin(t*2+tx*0.03)*2*k;
+    const light = i%3===0 ? "#ffffff" : i%3===1 ? "#e2ffc4" : "#b4ff73";
+    if(i%4){ petal(x,y,size,az+(1-k)*8+Math.sin(t+i)*0.3,light); }
+    else { g.fillStyle = light; g.fillText(BITS[(i+Math.floor(t*3))%BITS.length],x,y); }
+  });
+  g.restore();
+}
+
+function drawCode(t, count){
+  let k = 0; STAGES.forEach((s,i) => { if(t>=s[0]) k=i; });
+  const [start,name,fn,label] = STAGES[k];
+  const end = k+1<STAGES.length ? STAGES[k+1][0] : DUR;
+  g.fillStyle="#07090b"; g.fillRect(0,872,720,408);
+  g.fillStyle="#3a4048"; g.fillRect(0,871,720,1); g.fillRect(0,916,720,1); g.fillRect(0,1236,720,1);
+  g.font="17px monospace"; g.textAlign="left"; g.textBaseline="middle";
+  g.fillStyle="#d6dbe0"; g.fillText(NAME+"/rose.js",24,895);
+  g.fillStyle="#5fe0c8"; g.fillText("> "+name+"()",190,895);
+  g.textAlign="right"; g.fillStyle="#4fd28a"; g.fillText("● "+label,696,895);
+  const lines = fn.toString().split("\n");
+  const typed = clamp((t-start)/(end-start))*(lines.length-1);
+  const cur = Math.floor(typed), first = Math.max(0,cur-8);
+  g.font="15px monospace";
+  for(let n=0;n<13 && first+n<lines.length;n++){
+    const i = first+n, y = 944+n*22;
+    if(i===cur){ g.fillStyle="#10241d"; g.fillRect(0,y-11,720,22); g.fillStyle="#4fd28a"; g.fillRect(0,y-11,3,22); }
+    g.textAlign="right"; g.fillStyle="#4a525c"; g.fillText(i+1,56,y);
+    g.textAlign="left"; g.fillStyle = i>cur ? "#3d454e" : "#c9d1d9";
+    let line = lines[i];
+    if(i===cur) line = line.slice(0,Math.ceil((typed-cur)*line.length))+"█";
+    g.fillText(line.slice(0,68),84,y);
+  }
+  const frame = Math.min(450,Math.floor(t*30));
+  g.fillStyle="#8b949e"; g.fillText("frame "+frame+"/450",24,1258);
+  g.fillStyle="#a78bfa"; const bar = Math.round(frame/450*28);
+  g.fillText("["+"#".repeat(bar)+"-".repeat(28-bar)+"]",176,1258);
+  g.textAlign="right"; g.fillStyle="#8b949e"; g.fillText(count.toLocaleString()+" glyphs",696,1258);
+}
+
+function render(t){
+  g.fillStyle="#000"; g.fillRect(0,0,720,1280);
+  const count = drawFlower(t);
+  drawName(t);
+  drawCode(Math.min(t,DUR), count);
+}
+
+let t0 = performance.now(), recorder = null;
+function loop(now){
+  const t = (now-t0)/1000;           // keeps swaying after the bloom
+  render(t);
+  if(recorder && t>=DUR){ recorder.stop(); recorder = null; }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+cv.onclick = () => { if(!recorder) t0 = performance.now(); };   // tap to replay
+
+document.getElementById("rec").onclick = e => {
+  if(recorder || !window.MediaRecorder) return;
+  const type = MediaRecorder.isTypeSupported("video/mp4") ? "video/mp4" : "video/webm";
+  const chunks = [];
+  recorder = new MediaRecorder(cv.captureStream(30), {mimeType:type, videoBitsPerSecond:12e6});
+  recorder.ondataavailable = ev => chunks.push(ev.data);
+  recorder.onstop = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(chunks,{type}));
+    a.download = "rose_for_"+NAME+"."+type.split("/")[1]; a.click();
+    e.target.textContent = "Save video";
+  };
+  e.target.textContent = "Recording 15s…";
+  t0 = performance.now(); recorder.start();
+};
+</script>
+</body>
+</html>
